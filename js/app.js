@@ -24,6 +24,7 @@
   const KIND = {
     progress: { label: "Progress", tone: "active", icon: "chart" },
     idea: { label: "Idea", tone: "active", icon: "bulb" },
+    direction: { label: "Direction?", tone: "warning", icon: "compass" },
     request: { label: "Request", tone: "", icon: "inbox" },
     needs_you: { label: "Needs you", tone: "warning", icon: "alert" },
     target_reached: { label: "Target reached", tone: "good", icon: "check" },
@@ -38,6 +39,7 @@
     alert: '<path d="M8 2.2l6 10.8H2z" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"/><path d="M8 6.5v3M8 11.3v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     check: '<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M5.3 8.2l1.8 1.8 3.6-3.8" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
     inbox: '<path d="M2.5 9.5l1.6-5.5h7.8l1.6 5.5v3h-11zM2.5 9.5h3.2l.8 1.5h3l.8-1.5h3.2" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>',
+    compass: '<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M10.6 5.4L9 9 5.4 10.6 7 7z" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/>',
     bulb: '<path d="M8 1.8a4.2 4.2 0 0 0-2.5 7.6c.5.4.8 1 .8 1.6v.5h3.4V11c0-.6.3-1.2.8-1.6A4.2 4.2 0 0 0 8 1.8zM6.4 13.4h3.2M6.9 15h2.2" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
     x: '<path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     file: '<path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>',
@@ -296,6 +298,11 @@
         msgPaths.push(p);
       }
     }
+    const peerPaths = [];
+    for (const p of source.files.keys()) {
+      const m = p.match(/^students\/([^/]+)\/peer\/[^/]+-to-([^/.]+)\.md$/);
+      if (m && (m[1] === info.id || m[2] === info.id)) peerPaths.push([p, m[1], m[2]]);
+    }
     const reports = await pmap([...dirs].filter(([, fs]) => fs.includes("report.md")), async ([rid, fs]) => {
       const dir = base + "reports/" + rid + "/";
       const { meta, body } = parseMd(await source.text(dir + "report.md"));
@@ -309,6 +316,14 @@
         files: (meta.files || "").split(",").map((s) => s.trim()).filter(Boolean),
       };
     });
+    const peers = await pmap(peerPaths, async ([p, from, to]) => {
+      const { meta, body } = parseMd(await source.text(p));
+      return {
+        id: p.split("/").pop(), sid: info.id, meta, body, peer: { from, to },
+        files: (meta.files || "").split(",").map((s) => s.trim()).filter(Boolean),
+      };
+    });
+    messages.push(...peers);
     messages.sort((a, b) => (a.meta.date || a.id).localeCompare(b.meta.date || b.id));
     return { info, status, jobs: Array.isArray(jobs) ? jobs : [], usage, notebook: notebook || "", reports, messages };
   }
@@ -471,7 +486,20 @@
       err);
   }
 
+  function studentName(sid) {
+    const s = model.students[sid];
+    return s ? s.info.name : sid;
+  }
+
   function messageEl(st, m) {
+    if (m.peer) {
+      const base = "students/" + m.peer.from + "/peer/";
+      return h("div", { class: "msg peer" },
+        h("div", { class: "msg-head" }, h("b", null, studentName(m.peer.from) + " \u2192 " + studentName(m.peer.to)),
+          h("span", { title: when(m.meta.date) }, rel(m.meta.date)), h("span", null, "between students")),
+        renderMd(m.body, base),
+        m.files.length ? fileList(base + "files/", m.files) : null);
+    }
     const sup = m.meta.from === "supervisor";
     const name = sup ? (model.lab.supervisor || "Supervisor") : st.info.name;
     return h("div", { class: "msg" + (sup ? " sup" : "") },
@@ -608,7 +636,7 @@
     }
     frag.appendChild(needs);
 
-    const ideas = model.order.flatMap((sid) => model.students[sid].reports.filter((r) => r.meta.kind === "idea" && !supervisorReplies(model.students[sid], r.id).length))
+    const ideas = model.order.flatMap((sid) => model.students[sid].reports.filter((r) => (r.meta.kind === "idea" || r.meta.kind === "direction") && !supervisorReplies(model.students[sid], r.id).length))
       .sort((a, b) => (b.meta.date || "").localeCompare(a.meta.date || ""));
     if (ideas.length) {
       const list = h("div", { class: "feed" });
@@ -617,16 +645,27 @@
           class: "feed-row", tabindex: "0", role: "link",
           onclick: () => { view.sub[r.sid] = "reports"; view.open[r.id] = true; go(r.sid); scrollToReport(r.id); },
           onkeydown: (e) => { if (e.key === "Enter") e.currentTarget.click(); },
-        }, who(r.sid), h("span", { class: "k" }, pill("active", "bulb", "Idea")), h("span", { class: "t" }, r.meta.title || r.id),
+        }, who(r.sid), h("span", { class: "k" }, r.meta.kind === "direction" ? pill("warning", "compass", "Direction?") : pill("active", "bulb", "Idea")), h("span", { class: "t" }, r.meta.title || r.id),
         h("span", { class: "d num", title: when(r.meta.date) }, rel(r.meta.date))));
       }
-      frag.appendChild(h("section", null, h("div", { class: "section-head" }, h("h2", null, "Ideas"),
+      frag.appendChild(h("section", null, h("div", { class: "section-head" }, h("h2", null, "Ideas and directions"),
         h("span", { class: "muted" }, ideas.length + " waiting for your opinion")), list));
     }
 
     const cards = h("div", { class: "cards" });
     model.order.forEach((sid) => cards.appendChild(studentCard(sid)));
     frag.appendChild(h("section", null, h("div", { class: "section-head" }, h("h2", null, "Students")), cards));
+
+    const seenPeer = new Set();
+    const chat = model.order.flatMap((sid) => model.students[sid].messages.filter((m) => m.peer))
+      .filter((m) => { const k = m.peer.from + "/" + m.id; if (seenPeer.has(k)) return false; seenPeer.add(k); return true; })
+      .sort((a, b) => (b.meta.date || "").localeCompare(a.meta.date || "")).slice(0, 5);
+    if (chat.length) {
+      const tw = h("div", { class: "thread", style: "margin-top:0" });
+      chat.slice().reverse().forEach((m) => tw.appendChild(messageEl(model.students[m.peer.from], m)));
+      frag.appendChild(h("section", null, h("div", { class: "section-head" }, h("h2", null, "Between students"),
+        h("span", { class: "muted" }, "latest " + chat.length + "; all in each student's Discussion")), tw));
+    }
 
     const all = model.order.flatMap((sid) => model.students[sid].reports).sort((a, b) => (b.meta.date || "").localeCompare(a.meta.date || "")).slice(0, 8);
     const feed = h("div", { class: "feed" });
@@ -686,7 +725,7 @@
         h("span", { class: "chip num" }, fmtH(coreHours(st, 7)) + " core-h in 7 d"))));
 
     const sub = view.sub[sid] || "reports";
-    const general = st.messages.filter((m) => !m.meta.re);
+    const general = st.messages.filter((m) => m.peer || !m.meta.re);
     const tabs = [["reports", "Reports", st.reports.length], ["discussion", "Discussion", general.length], ["jobs", "Jobs", active.length],
       ["notebook", "Notebook", null], ["usage", "Usage", null]];
     const bar = h("div", { class: "subtabs", role: "tablist" });

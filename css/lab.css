@@ -312,6 +312,7 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px 20px 80px; display: grid
 .thread-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
 .msg { display: grid; gap: 4px; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); max-width: 78ch; }
 .msg.sup { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); margin-left: auto; }
+.msg.peer { border-style: dashed; }
 .msg-head { display: flex; gap: 10px; align-items: baseline; font-size: 12.5px; color: var(--muted); }
 .msg-head b { color: var(--ink); font-size: 13px; }
 .msg .md p:first-child { margin-top: 0; }
