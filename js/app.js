@@ -841,6 +841,7 @@
   function renderTabs() {
     const tabs = document.getElementById("tabs");
     tabs.textContent = "";
+    if (!source) { document.title = "Potsis Lab"; return; }
     const items = model ? attentionItems() : [];
     const mk = (id, label, extra) => h("a", { class: "tab", href: "#" + id, "aria-current": view.page === id ? "page" : null }, extra, label);
     tabs.appendChild(mk("overview", "Overview", items.length ? h("span", { class: "badge", title: items.length + " item(s) need you" }, items.length) : null));
@@ -858,15 +859,31 @@
     document.title = (items.length ? "(" + items.length + ") " : "") + ((model && model.lab.lab_name) || "Potsis Lab");
   }
 
+  function renderWelcome() {
+    const logo = document.querySelector(".brand svg").cloneNode(true);
+    logo.setAttribute("width", "56");
+    logo.setAttribute("height", "56");
+    return h("section", { class: "welcome" },
+      logo,
+      h("h1", null, "Potsis Lab"),
+      h("p", { class: "muted" }, "Private research group site."),
+      h("button", { class: "btn primary", type: "button", onclick: openSettings }, "Connect"));
+  }
+
   function render() {
     if (editing()) { pendingRender = true; return; }
     pendingRender = false;
     readHash();
+    document.body.classList.toggle("signed-out", !source);
     document.getElementById("demo-bar").hidden = !(source && source.demo);
     renderTabs();
     updateSync();
     const y = window.scrollY;
     main.textContent = "";
+    if (!source) {
+      main.appendChild(renderWelcome());
+      return;
+    }
     if (!model) {
       main.appendChild(h("div", { class: "loading" }, "Loading the lab"));
       return;
@@ -935,6 +952,12 @@
     }
   }
   function useDemo() {
+    if (!window.LabDemo) {
+      source = null;
+      model = null;
+      render();
+      return;
+    }
     source = new DemoSource(window.LabDemo());
     model = null;
     lastSha = "";
@@ -963,6 +986,7 @@
     document.getElementById("cfg-demo").addEventListener("click", useDemo);
     document.getElementById("cfg-disconnect").addEventListener("click", disconnect);
     document.getElementById("cfg-cancel").addEventListener("click", () => document.getElementById("settings").close());
+    document.getElementById("cfg-demo").hidden = !window.LabDemo;
     document.getElementById("lb-close").addEventListener("click", () => document.getElementById("lightbox").close());
     document.getElementById("lightbox").addEventListener("click", (e) => { if (e.target.id === "lightbox") e.target.close(); });
     window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
