@@ -354,6 +354,7 @@
   function liveness(st) {
     const s = st.status || {};
     if (!s.heartbeat) return { kind: "new", text: "Not started yet" };
+    if (s.stopped) return { kind: "new", text: "Stopped by you " + rel(s.heartbeat) };
     const age = (Date.now() - new Date(s.heartbeat).getTime()) / 60000;
     if (s.cycle_running && s.cycle_started) {
       const cAge = (Date.now() - new Date(s.cycle_started).getTime()) / 60000;
