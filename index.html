@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Potsis Lab</title>
+<meta name="claude:search" content="A research group dashboard where a supervisor follows three autonomous agent students working on wind engineering simulations. It shows each student's status, reports with figures, a discussion thread with replies and attachments, cluster jobs, a notebook, and usage charts. It looks like a calm lab monitoring console with tabs per student, similar to a project tracker or mission control board.">
+<meta name="theme-color" content="#1b5e7b">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<link rel="stylesheet" href="css/lab.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <a class="brand" href="#overview" aria-label="Potsis Lab overview">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+        <path d="M4 3v24h23" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+        <g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none">
+          <path d="M4 23h6M8 21.5l2 1.5-2 1.5"/>
+          <path d="M4 18h11M13 16.5l2 1.5-2 1.5"/>
+          <path d="M4 13h15M17 11.5l2 1.5-2 1.5"/>
+          <path d="M4 8h18M20 6.5l2 1.5-2 1.5"/>
+        </g>
+      </svg>
+      <span>
+        <span class="brand-name">Potsis Lab</span><br>
+        <span class="brand-sub">Computational wind engineering</span>
+      </span>
+    </a>
+    <div class="top-actions">
+      <span class="sync num" id="sync" aria-live="polite"></span>
+      <button class="icon-btn" id="refresh" type="button" aria-label="Check for updates now">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="icon-btn" id="open-settings" type="button" aria-label="Settings">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M8 1.8v1.8M8 12.4v1.8M14.2 8h-1.8M3.6 8H1.8M12.4 3.6l-1.3 1.3M4.9 11.1l-1.3 1.3M12.4 12.4l-1.3-1.3M4.9 4.9L3.6 3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Lab sections"></nav>
+</header>
+
+<div class="demo-bar" id="demo-bar" hidden>
+  <div>
+    <strong>Demo data.</strong>
+    <span>Everything here is an example. Connect the lab's GitHub data repository to see your students.</span>
+    <button class="btn small primary" id="demo-connect" type="button">Connect repository</button>
+  </div>
+</div>
+
+<main id="main"><div class="loading">Loading the lab</div></main>
+
+<div id="toast" role="status" hidden style="position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:50;max-width:min(560px,calc(100vw - 32px));padding:10px 16px;border-radius:10px;background:var(--ink);color:var(--bg);font-size:14px;box-shadow:0 8px 24px rgb(0 0 0 / .2)"></div>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <form class="dlg" method="dialog" onsubmit="return false">
+    <h2 id="settings-title">Connect the lab</h2>
+    <p class="muted" style="margin:0;font-size:14px">The site reads and writes the private GitHub repository where the students publish. Your token is kept in this browser only.</p>
+    <div class="field">
+      <label for="cfg-owner">GitHub owner</label>
+      <input id="cfg-owner" autocomplete="username" placeholder="your GitHub user name">
+    </div>
+    <div class="field">
+      <label for="cfg-repo">Data repository</label>
+      <input id="cfg-repo" value="potsis-lab-data">
+    </div>
+    <div class="field">
+      <label for="cfg-branch">Branch</label>
+      <input id="cfg-branch" value="main">
+    </div>
+    <div class="field">
+      <label for="cfg-token">Access token</label>
+      <input id="cfg-token" type="password" autocomplete="off" placeholder="github_pat_...">
+      <small>Use a fine-grained token limited to the data repository, with Contents: Read and write. You can revoke it on GitHub at any time.</small>
+    </div>
+    <div class="err" id="cfg-err" hidden style="color:var(--critical-ink);font-size:13.5px"></div>
+    <div class="dlg-actions">
+      <button class="btn" id="cfg-disconnect" type="button">Disconnect</button>
+      <button class="btn" id="cfg-demo" type="button">Show demo</button>
+      <button class="btn" id="cfg-cancel" type="button">Cancel</button>
+      <button class="btn primary" id="cfg-save" type="button">Connect</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="lightbox" class="lightbox" aria-label="Figure">
+  <div class="lb">
+    <div class="lb-row">
+      <span id="lb-cap"></span>
+      <span style="display:flex;gap:8px">
+        <button class="btn small" id="lb-open" type="button">Open full size</button>
+        <button class="btn small" id="lb-close" type="button">Close</button>
+      </span>
+    </div>
+    <img id="lb-img" alt="">
+  </div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script src="js/demo-data.js"></script>
+<script src="js/source.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
