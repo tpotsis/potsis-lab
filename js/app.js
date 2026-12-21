@@ -569,7 +569,7 @@
       s.detail ? h("div", { class: "card-detail" }, s.detail) : null,
       h("div", { class: "facts" },
         h("div", { class: "fact" }, h("b", null, active.length ? active.length + " · " + active.reduce((a, j) => a + (j.cpus || 0), 0) : "0"), h("span", null, active.length ? "jobs · cores" : "jobs active")),
-        h("div", { class: "fact" }, h("b", null, String(s.cycles_today || 0) + (s.max_cycles_per_day ? "/" + s.max_cycles_per_day : "")), h("span", null, "cycles today")),
+        h("div", { class: "fact" }, h("b", null, String(s.cycles_24h != null ? s.cycles_24h : (s.cycles_today || 0))), h("span", null, "cycles, last 24 h")),
         h("div", { class: "fact" }, h("b", null, last ? rel(last.meta.date).replace(" ago", "") : "none"), h("span", null, "last report")))));
     const fig = last && last.files.find((f) => /\.(png|jpe?g|webp|gif)$/i.test(f));
     if (fig) {
@@ -680,7 +680,7 @@
       h("div", { class: "s-facts" },
         h("span", { class: "chip" }, h("span", { class: "dot " + (live.kind === "offline" ? "critical" : live.kind === "cycle" ? "active" : live.kind === "ok" ? "good" : "") }), live.text),
         h("span", { class: "chip num" }, "Cycle " + (st.usage.length ? st.usage[st.usage.length - 1].cycle || st.usage.length : 0)),
-        h("span", { class: "chip num" }, (s.cycles_today || 0) + (s.max_cycles_per_day ? " of " + s.max_cycles_per_day : "") + " cycles today"),
+        h("span", { class: "chip num" }, (s.cycles_24h != null ? s.cycles_24h : (s.cycles_today || 0)) + " cycles in the last 24 h"),
         s.next_wake && !s.paused ? h("span", { class: "chip num" }, "Next scheduled wake-up " + rel(s.next_wake)) : null,
         h("span", { class: "chip num" }, active.length + " active job" + (active.length === 1 ? "" : "s")),
         h("span", { class: "chip num" }, fmtH(coreHours(st, 7)) + " core-h in 7 d"))));
