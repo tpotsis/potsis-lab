@@ -23,6 +23,7 @@
   };
   const KIND = {
     progress: { label: "Progress", tone: "active", icon: "chart" },
+    idea: { label: "Idea", tone: "active", icon: "bulb" },
     request: { label: "Request", tone: "", icon: "inbox" },
     needs_you: { label: "Needs you", tone: "warning", icon: "alert" },
     target_reached: { label: "Target reached", tone: "good", icon: "check" },
@@ -37,6 +38,7 @@
     alert: '<path d="M8 2.2l6 10.8H2z" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"/><path d="M8 6.5v3M8 11.3v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     check: '<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M5.3 8.2l1.8 1.8 3.6-3.8" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
     inbox: '<path d="M2.5 9.5l1.6-5.5h7.8l1.6 5.5v3h-11zM2.5 9.5h3.2l.8 1.5h3l.8-1.5h3.2" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>',
+    bulb: '<path d="M8 1.8a4.2 4.2 0 0 0-2.5 7.6c.5.4.8 1 .8 1.6v.5h3.4V11c0-.6.3-1.2.8-1.6A4.2 4.2 0 0 0 8 1.8zM6.4 13.4h3.2M6.9 15h2.2" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
     x: '<path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     file: '<path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>',
     clip: '<path d="M10.5 5.5l-4.3 4.3a1.3 1.3 0 0 0 1.8 1.8l4.6-4.6a2.6 2.6 0 0 0-3.7-3.7L4.3 8a3.9 3.9 0 0 0 5.5 5.5l3.4-3.4" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/>',
@@ -567,7 +569,7 @@
       s.detail ? h("div", { class: "card-detail" }, s.detail) : null,
       h("div", { class: "facts" },
         h("div", { class: "fact" }, h("b", null, active.length ? active.length + " · " + active.reduce((a, j) => a + (j.cpus || 0), 0) : "0"), h("span", null, active.length ? "jobs · cores" : "jobs active")),
-        h("div", { class: "fact" }, h("b", null, (s.cycles_today || 0) + "/" + (s.max_cycles_per_day || model.lab.max_cycles_per_day || "?")), h("span", null, "cycles today")),
+        h("div", { class: "fact" }, h("b", null, String(s.cycles_today || 0) + (s.max_cycles_per_day ? "/" + s.max_cycles_per_day : "")), h("span", null, "cycles today")),
         h("div", { class: "fact" }, h("b", null, last ? rel(last.meta.date).replace(" ago", "") : "none"), h("span", null, "last report")))));
     const fig = last && last.files.find((f) => /\.(png|jpe?g|webp|gif)$/i.test(f));
     if (fig) {
@@ -605,6 +607,22 @@
       needs.appendChild(list);
     }
     frag.appendChild(needs);
+
+    const ideas = model.order.flatMap((sid) => model.students[sid].reports.filter((r) => r.meta.kind === "idea" && !supervisorReplies(model.students[sid], r.id).length))
+      .sort((a, b) => (b.meta.date || "").localeCompare(a.meta.date || ""));
+    if (ideas.length) {
+      const list = h("div", { class: "feed" });
+      for (const r of ideas) {
+        list.appendChild(h("div", {
+          class: "feed-row", tabindex: "0", role: "link",
+          onclick: () => { view.sub[r.sid] = "reports"; view.open[r.id] = true; go(r.sid); scrollToReport(r.id); },
+          onkeydown: (e) => { if (e.key === "Enter") e.currentTarget.click(); },
+        }, who(r.sid), h("span", { class: "k" }, pill("active", "bulb", "Idea")), h("span", { class: "t" }, r.meta.title || r.id),
+        h("span", { class: "d num", title: when(r.meta.date) }, rel(r.meta.date))));
+      }
+      frag.appendChild(h("section", null, h("div", { class: "section-head" }, h("h2", null, "Ideas"),
+        h("span", { class: "muted" }, ideas.length + " waiting for your opinion")), list));
+    }
 
     const cards = h("div", { class: "cards" });
     model.order.forEach((sid) => cards.appendChild(studentCard(sid)));
@@ -662,7 +680,7 @@
       h("div", { class: "s-facts" },
         h("span", { class: "chip" }, h("span", { class: "dot " + (live.kind === "offline" ? "critical" : live.kind === "cycle" ? "active" : live.kind === "ok" ? "good" : "") }), live.text),
         h("span", { class: "chip num" }, "Cycle " + (st.usage.length ? st.usage[st.usage.length - 1].cycle || st.usage.length : 0)),
-        h("span", { class: "chip num" }, (s.cycles_today || 0) + " of " + (s.max_cycles_per_day || model.lab.max_cycles_per_day || "?") + " cycles today"),
+        h("span", { class: "chip num" }, (s.cycles_today || 0) + (s.max_cycles_per_day ? " of " + s.max_cycles_per_day : "") + " cycles today"),
         s.next_wake && !s.paused ? h("span", { class: "chip num" }, "Next scheduled wake-up " + rel(s.next_wake)) : null,
         h("span", { class: "chip num" }, active.length + " active job" + (active.length === 1 ? "" : "s")),
         h("span", { class: "chip num" }, fmtH(coreHours(st, 7)) + " core-h in 7 d"))));
@@ -797,8 +815,9 @@
         h("thead", null, h("tr", null, h("th", null, "Student"), h("th", null, "Period"), h("th", { class: "r" }, "Cycles"), h("th", { class: "r" }, "Output tokens"),
           h("th", { class: "r" }, "Limit hits"), h("th", { class: "r" }, "API-equivalent cost"), h("th", { class: "r" }, "Core-hours"))),
         h("tbody", null, rows))),
-      h("p", { class: "note" }, "Limits: each student runs at most " + (model.lab.max_cycles_per_day || "?") +
-        " cycles a day (your messages are always answered), and jobs above " + (model.lab.core_cap || 192) +
+      h("p", { class: "note" }, (model.lab.max_cycles_per_day ? "Each student runs at most " + model.lab.max_cycles_per_day +
+        " cycles a day (your messages are always answered). " : "There is no daily cycle limit: the students work until your Claude usage limit is reached. ") +
+        "Jobs above " + (model.lab.core_cap || 192) +
         " cores need your approval. The Pro plan's usage limits are not published as numbers, so watch the limit hits: when a limit is hit the student waits for the reset and retries on its own. The cost column is the API price Claude Code reports for the same work. It is shown for comparison, it is not billed on a subscription.")));
     return frag;
   }
