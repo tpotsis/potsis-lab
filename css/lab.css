@@ -13,6 +13,7 @@
   --s-inflow: #257de0;
   --s-loads: #f47230;
   --s-benchmarks: #00b894;
+  --s-rom: #f2a600;
 
   --good: #0aac23;
   --warning: #fbb315;
@@ -45,6 +46,7 @@
     --s-inflow: #338ced;
     --s-loads: #e76624;
     --s-benchmarks: #00a888;
+    --s-rom: #d28e05;
     --good-ink: #5fd672;
     --warning-ink: #fbc54a;
     --serious-ink: #f5a37c;
@@ -65,6 +67,7 @@
   --s-inflow: #338ced;
   --s-loads: #e76624;
   --s-benchmarks: #00a888;
+  --s-rom: #d28e05;
   --good-ink: #5fd672;
   --warning-ink: #fbc54a;
   --serious-ink: #f5a37c;
