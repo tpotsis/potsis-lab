@@ -373,7 +373,7 @@
   }
   function ctlOf(sid) {
     const c = (model && model.control && model.control.students[sid]) || {};
-    return { active: c.active !== false, quality: c.quality || (model && model.lab.default_quality) || "high" };
+    return { active: c.active !== false, research: c.research !== false, quality: c.quality || (model && model.lab.default_quality) || "high" };
   }
 
   function liveness(st) {
@@ -914,7 +914,7 @@
     const qm = model.lab.quality_models || {};
     const changed = () => model.order.some((sid) => {
       const a = ctlDraft[sid], b = ctlOf(sid);
-      return a.active !== b.active || a.quality !== b.quality;
+      return a.active !== b.active || a.research !== b.research || a.quality !== b.quality;
     });
     const saveBtn = h("button", { class: "btn primary", type: "button", disabled: !changed() || ctlSaving ? "" : null }, ctlSaving ? "Saving" : "Save changes");
     const resetBtn = h("button", { class: "btn", type: "button", disabled: !changed() || ctlSaving ? "" : null }, "Undo");
@@ -930,6 +930,9 @@
       const sw = h("input", { type: "checkbox", class: "switch", id: "ctl-" + sid, role: "switch" });
       sw.checked = d.active;
       sw.addEventListener("change", () => { d.active = sw.checked; render(); });
+      const rs = h("input", { type: "checkbox", class: "switch", id: "ctl-r-" + sid, role: "switch" });
+      rs.checked = d.research;
+      rs.addEventListener("change", () => { d.research = rs.checked; render(); });
       const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "Quality for " + st.info.name });
       for (const q of QUALITY_ORDER) {
         const info = qm[q] || { label: q };
@@ -943,16 +946,20 @@
           h("span", { class: "swatch", style: "background:" + colorOf(sid) }),
           h("div", null, h("b", null, st.info.name), h("div", { class: "muted" }, st.info.role || ""),
             h("div", { class: "muted small" }, live.text + (last && last.model ? " \u00b7 last cycle on " + last.model + (last.effort ? " (" + last.effort + ")" : "") : "")))),
-        h("label", { class: "ctl-active", for: "ctl-" + sid }, sw, h("span", null, d.active ? "Active" : "Off")),
+        h("div", { class: "ctl-switches" },
+          h("label", { class: "ctl-active", for: "ctl-" + sid }, sw, h("span", null, d.active ? "Active" : "Off")),
+          h("label", { class: "ctl-active", for: "ctl-r-" + sid }, rs, h("span", null, d.research ? "Own research" : "Only my tasks"))),
         seg,
-        h("p", { class: "ctl-note" }, QUALITY_NOTE[d.quality] || "")));
+        h("p", { class: "ctl-note" }, (d.research
+          ? "Own research on: between your tasks it reads papers, re-analyses results and proposes ideas and directions. "
+          : "Own research off: it only does the tasks and tests you give it, and sleeps when they are done. ") + (QUALITY_NOTE[d.quality] || ""))));
     }
 
     saveBtn.addEventListener("click", async () => {
       ctlSaving = true; render();
       try {
         const out = { updated: new Date().toISOString(), students: {} };
-        model.order.forEach((sid) => { out.students[sid] = { active: ctlDraft[sid].active, quality: ctlDraft[sid].quality }; });
+        model.order.forEach((sid) => { out.students[sid] = { active: ctlDraft[sid].active, research: ctlDraft[sid].research, quality: ctlDraft[sid].quality }; });
         await source.putFile("control.json", b64utf8(JSON.stringify(out, null, 2) + "\n"), "supervisor: student controls");
         model.control = out;
         ctlDraft = null;
