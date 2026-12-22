@@ -92,6 +92,22 @@
       return url;
     }
 
+    async putFile(path, base64, message) {
+      // Create or update: an update needs the file's current blob sha.
+      const enc = path.split("/").map(encodeURIComponent).join("/");
+      let sha;
+      try {
+        const res = await this.api("/contents/" + enc + "?ref=" + encodeURIComponent(this.branch));
+        sha = (await res.json()).sha;
+      } catch (e) {
+        if (e.status !== 404) throw e;
+      }
+      await this.api("/contents/" + enc, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign({ message, content: base64, branch: this.branch }, sha ? { sha } : {})),
+      });
+    }
     async put(path, base64, message) {
       const enc = path.split("/").map(encodeURIComponent).join("/");
       await this.api("/contents/" + enc, {
@@ -125,6 +141,7 @@
       if (typeof v === "object") return v.url;
       return URL.createObjectURL(new Blob([v], { type: mimeOf(path) }));
     }
+    async putFile(path, base64) { return this.put(path, base64); }
     async put(path, base64) {
       const bin = atob(base64);
       const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));

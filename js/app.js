@@ -19,6 +19,7 @@
     usage_limit: { label: "Usage limit", tone: "serious" },
     error: { label: "Cycle failed", tone: "critical" },
     budget: { label: "Daily budget used", tone: "warning" },
+    fallback: { label: "Model fallback", tone: "warning" },
     offline: { label: "Runner offline", tone: "critical" },
   };
   const KIND = {
@@ -346,7 +347,8 @@
       const students = {};
       list.forEach((s) => { students[s.info.id] = s; });
       const plan = await readJSON("plan.json", null);
-      model = { lab, students, plan, order: lab.students.map((s) => s.id), checkedAt: Date.now() };
+      const control = await readJSON("control.json", null);
+      model = { lab, students, plan, control: control && control.students ? control : { students: {} }, order: lab.students.map((s) => s.id), checkedAt: Date.now() };
       lastSha = sha;
       return true;
     } finally {
@@ -369,9 +371,17 @@
     }
     return false;
   }
+  function ctlOf(sid) {
+    const c = (model && model.control && model.control.students[sid]) || {};
+    return { active: c.active !== false, quality: c.quality || (model && model.lab.default_quality) || "high" };
+  }
+
   function liveness(st) {
     const s = st.status || {};
     if (!s.heartbeat) return { kind: "new", text: "Not started yet" };
+    if (!ctlOf(st.info.id).active) {
+      return { kind: "off", text: s.deactivated ? "Deactivated by you " + rel(s.deactivated_since || s.heartbeat) : "Deactivating within 2 minutes" };
+    }
     if (s.stopped) return { kind: "new", text: "Stopped by you " + rel(s.heartbeat) };
     const age = (Date.now() - new Date(s.heartbeat).getTime()) / 60000;
     if (s.cycle_running && s.cycle_started) {
@@ -888,6 +898,84 @@
         "It covers everything on your account: the students and your own Claude sessions. When a window reaches 100 % the students wait for its reset and then continue on their own."));
   }
 
+  const QUALITY_ORDER = ["low", "high", "very_high"];
+  const QUALITY_NOTE = {
+    low: "Cheapest model, about 1/40 of the cost of Opus. Fine for reading and simple checks, weaker on hard analysis and writing.",
+    high: "Opus, the current choice. Good quality at a moderate cost.",
+    very_high: "The most capable and most expensive model, about twice Opus. Your plan needs usage credits for it; without them the student runs on Opus at maximum effort.",
+  };
+  let ctlDraft = null;   // {sid: {active, quality}} while editing on the Control page
+  let ctlSaving = false;
+
+  function renderControl() {
+    const frag = document.createDocumentFragment();
+    if (!ctlDraft) ctlDraft = {};
+    model.order.forEach((sid) => { if (!ctlDraft[sid]) ctlDraft[sid] = ctlOf(sid); });
+    const qm = model.lab.quality_models || {};
+    const changed = () => model.order.some((sid) => {
+      const a = ctlDraft[sid], b = ctlOf(sid);
+      return a.active !== b.active || a.quality !== b.quality;
+    });
+    const saveBtn = h("button", { class: "btn primary", type: "button", disabled: !changed() || ctlSaving ? "" : null }, ctlSaving ? "Saving" : "Save changes");
+    const resetBtn = h("button", { class: "btn", type: "button", disabled: !changed() || ctlSaving ? "" : null }, "Undo");
+    const bulk = (active) => h("button", { class: "btn small", type: "button", onclick: () => { model.order.forEach((sid) => { ctlDraft[sid].active = active; }); render(); } },
+      active ? "Activate all" : "Deactivate all");
+
+    const list = h("div", { class: "ctl-list" });
+    for (const sid of model.order) {
+      const st = model.students[sid];
+      const d = ctlDraft[sid];
+      const live = liveness(st);
+      const last = st.usage.length ? st.usage[st.usage.length - 1] : null;
+      const sw = h("input", { type: "checkbox", class: "switch", id: "ctl-" + sid, role: "switch" });
+      sw.checked = d.active;
+      sw.addEventListener("change", () => { d.active = sw.checked; render(); });
+      const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "Quality for " + st.info.name });
+      for (const q of QUALITY_ORDER) {
+        const info = qm[q] || { label: q };
+        seg.appendChild(h("button", {
+          type: "button", role: "radio", class: "seg-btn", "aria-checked": String(d.quality === q),
+          onclick: () => { d.quality = q; render(); },
+        }, h("b", null, { low: "Low", high: "High", very_high: "Very high" }[q]), h("span", null, (info.label || "").replace(/^[^:]*:\s*/, ""))));
+      }
+      list.appendChild(h("div", { class: "ctl-row" + (d.active ? "" : " off") },
+        h("div", { class: "ctl-who" },
+          h("span", { class: "swatch", style: "background:" + colorOf(sid) }),
+          h("div", null, h("b", null, st.info.name), h("div", { class: "muted" }, st.info.role || ""),
+            h("div", { class: "muted small" }, live.text + (last && last.model ? " \u00b7 last cycle on " + last.model + (last.effort ? " (" + last.effort + ")" : "") : "")))),
+        h("label", { class: "ctl-active", for: "ctl-" + sid }, sw, h("span", null, d.active ? "Active" : "Off")),
+        seg,
+        h("p", { class: "ctl-note" }, QUALITY_NOTE[d.quality] || "")));
+    }
+
+    saveBtn.addEventListener("click", async () => {
+      ctlSaving = true; render();
+      try {
+        const out = { updated: new Date().toISOString(), students: {} };
+        model.order.forEach((sid) => { out.students[sid] = { active: ctlDraft[sid].active, quality: ctlDraft[sid].quality }; });
+        await source.putFile("control.json", b64utf8(JSON.stringify(out, null, 2) + "\n"), "supervisor: student controls");
+        model.control = out;
+        ctlDraft = null;
+        toast("Saved. The students follow it within 2 minutes; a cycle already running finishes first.");
+        refresh(true);
+      } catch (e) {
+        toast("Could not save: " + e.message);
+      } finally {
+        ctlSaving = false; render();
+      }
+    });
+    resetBtn.addEventListener("click", () => { ctlDraft = null; render(); });
+
+    frag.appendChild(h("section", null,
+      h("div", { class: "section-head" }, h("h2", null, "Control"), h("span", { class: "row-gap" }, bulk(true), bulk(false))),
+      h("p", { class: "note", style: "margin-top:0" }, "Switch a student off and it uses no Claude tokens: no cycles at all, not even for your messages or finished jobs. " +
+        "Its cluster jobs keep running, and everything waiting is handled when you switch it back on. Quality chooses the model for each student's next cycles."),
+      list,
+      h("div", { class: "ctl-actions" }, resetBtn, saveBtn)));
+    frag.appendChild(planSection());
+    return frag;
+  }
+
   function renderUsage() {
     const frag = document.createDocumentFragment();
     frag.appendChild(planSection());
@@ -981,6 +1069,7 @@
         tabs.appendChild(mk(sid, st.info.name, h("span", { class: "dot " + tone, title: (STATE[s.state] || {}).label || "" })));
       }
     }
+    tabs.appendChild(mk("control", "Control"));
     tabs.appendChild(mk("usage", "Usage"));
     document.title = (items.length ? "(" + items.length + ") " : "") + ((model && model.lab.lab_name) || "Potsis Lab");
   }
@@ -1015,7 +1104,9 @@
       main.appendChild(h("div", { class: "loading" }, "Loading the lab"));
       return;
     }
+    if (view.page !== "control" && !ctlSaving) ctlDraft = null;
     if (view.page === "usage") main.appendChild(renderUsage());
+    else if (view.page === "control") main.appendChild(renderControl());
     else if (model.students[view.page]) main.appendChild(renderStudent(view.page));
     else { view.page = "overview"; main.appendChild(renderOverview()); }
     window.scrollTo(0, y);
