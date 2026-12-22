@@ -385,7 +385,7 @@
   }
   function ctlOf(sid) {
     const c = (model && model.control && model.control.students[sid]) || {};
-    return { active: c.active !== false, research: c.research !== false, quality: c.quality || (model && model.lab.default_quality) || "high" };
+    return { active: c.active !== false, research: c.research !== false, quality: c.quality || (model && model.lab.default_quality) || "high", engine: c.engine === "openai" ? "openai" : "claude" };
   }
 
   function liveness(st) {
@@ -894,20 +894,58 @@
     if (!source || !p || !p.five_hour) { el.hidden = true; return; }
     el.hidden = false;
     const tip = [];
-    for (const [k, short, long] of PLAN_WINDOWS) {
-      const w = p[k];
-      if (!w) continue;
-      el.appendChild(planMeter(w, short));
-      tip.push(long + ": " + Math.round(w.utilization * 100) + "% used, resets " + planReset(w));
+    const groups = [["Claude", p]];
+    if (p.openai && (p.openai.five_hour || p.openai.seven_day)) groups.push(["OpenAI", p.openai]);
+    for (const [name, g] of groups) {
+      const box = h("span", { class: "pm-group" }, groups.length > 1 ? h("span", { class: "pm-name" }, name) : null);
+      for (const [k, short, long] of PLAN_WINDOWS) {
+        const w = g[k];
+        if (!w) continue;
+        box.appendChild(planMeter(w, short));
+        tip.push(name + " " + long.toLowerCase() + ": " + Math.round(w.utilization * 100) + "% used, resets " + planReset(w));
+      }
+      el.appendChild(box);
     }
     tip.push("Checked " + rel(p.checked || p.at));
     el.title = tip.join("\n");
-    el.setAttribute("aria-label", "Claude plan usage. " + tip.join(". "));
+    el.setAttribute("aria-label", "Plan usage. " + tip.join(". "));
     const stale = Date.now() - new Date(p.checked || p.at).getTime() > 10 * 60000;
     el.classList.toggle("stale", stale);
   }
 
   function planSection() {
+    const frag = document.createDocumentFragment();
+    frag.appendChild(claudePlanSection());
+    frag.appendChild(openaiPlanSection());
+    return frag;
+  }
+  function planRows(p) {
+    return PLAN_WINDOWS.filter(([k]) => p[k]).map(([k, short, long]) => {
+      const w = p[k];
+      const tone = planTone(w);
+      return h("div", { class: "plan-row" },
+        h("div", { class: "plan-row-head" }, h("b", null, long),
+          h("span", { class: "muted" }, (w.status === "rejected" ? "limit reached, " : "") + (w.resets_at ? "resets " + planReset(w) : ""))),
+        planMeter(w, "", true),
+        tone ? h("div", { class: "plan-note" }, pill(tone, "alert", tone === "critical" ? "At the limit" : "Above 80 %")) : null);
+    });
+  }
+  function openaiPlanSection() {
+    const o = model.plan && model.plan.openai;
+    const users = model.order.filter((sid) => ctlOf(sid).engine === "openai").map((sid) => studentInfo(sid).name);
+    if (!o || !(o.five_hour || o.seven_day)) {
+      return h("section", null, h("div", { class: "section-head" }, h("h2", null, "Your OpenAI plan")),
+        h("div", { class: "empty" }, "No reading yet. It appears once Codex is logged in on the cluster; the monitor then checks it every 10 minutes."));
+    }
+    return h("section", null,
+      h("div", { class: "section-head" }, h("h2", null, "Your OpenAI plan"),
+        h("span", { class: "muted", title: when(o.at) }, "checked " + rel(o.at))),
+      h("div", { class: "plan-card" }, ...planRows(o)),
+      h("p", { class: "note" }, "The share of your ChatGPT plan used by Codex, the same numbers Codex shows under /status. " +
+        (users.length ? "Students on OpenAI now: " + users.join(", ") + ". " : "No student is on OpenAI now. ") +
+        "When a window reaches 100 % those students wait for its reset."));
+  }
+  function claudePlanSection() {
     const p = model.plan;
     if (!p || !p.five_hour) {
       return h("section", null, h("div", { class: "section-head" }, h("h2", null, "Your Claude plan")),
@@ -996,7 +1034,16 @@
     high: "Opus, the current choice. Good quality at a moderate cost.",
     very_high: "The most capable and most expensive model, about twice Opus. Your plan needs usage credits for it; without them the student runs on Opus at maximum effort.",
   };
-  let ctlDraft = null;   // {sid: {active, quality}} while editing on the Control page
+  const OPENAI_QUALITY_NOTE = {
+    low: "OpenAI's small, cheap model. Fine for reading and simple checks.",
+    high: "OpenAI's main model at medium reasoning. Comparable to Opus for most work.",
+    very_high: "OpenAI's main model at high reasoning. Slower and uses the plan faster.",
+  };
+  const ENGINE_NOTE = {
+    claude: "",
+    openai: "Runs through Codex on your ChatGPT plan, with the same brief, handbook, files and rules as on Claude. ",
+  };
+  let ctlDraft = null;   // {sid: {active, research, quality, engine}} while editing on the Control page
   let ctlSaving = false;
 
   function renderControl() {
@@ -1006,7 +1053,7 @@
     const qm = model.lab.quality_models || {};
     const changed = () => model.order.some((sid) => {
       const a = ctlDraft[sid], b = ctlOf(sid);
-      return a.active !== b.active || a.research !== b.research || a.quality !== b.quality;
+      return a.active !== b.active || a.research !== b.research || a.quality !== b.quality || a.engine !== b.engine;
     });
     const saveBtn = h("button", { class: "btn primary", type: "button", disabled: !changed() || ctlSaving ? "" : null }, ctlSaving ? "Saving" : "Save changes");
     const resetBtn = h("button", { class: "btn", type: "button", disabled: !changed() || ctlSaving ? "" : null }, "Undo");
@@ -1025,9 +1072,17 @@
       const rs = h("input", { type: "checkbox", class: "switch", id: "ctl-r-" + sid, role: "switch" });
       rs.checked = d.research;
       rs.addEventListener("change", () => { d.research = rs.checked; render(); });
+      const eng = h("div", { class: "seg seg-2", role: "radiogroup", "aria-label": "Engine for " + st.info.name });
+      for (const [e, label] of [["claude", "Claude"], ["openai", "OpenAI"]]) {
+        eng.appendChild(h("button", {
+          type: "button", role: "radio", class: "seg-btn", "aria-checked": String(d.engine === e),
+          onclick: () => { d.engine = e; render(); },
+        }, h("b", null, label)));
+      }
       const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "Quality for " + st.info.name });
+      const table = d.engine === "openai" ? (model.lab.openai_quality_models || {}) : qm;
       for (const q of QUALITY_ORDER) {
-        const info = qm[q] || { label: q };
+        const info = table[q] || { label: q };
         seg.appendChild(h("button", {
           type: "button", role: "radio", class: "seg-btn", "aria-checked": String(d.quality === q),
           onclick: () => { d.quality = q; render(); },
@@ -1041,17 +1096,18 @@
         h("div", { class: "ctl-switches" },
           h("label", { class: "ctl-active", for: "ctl-" + sid }, sw, h("span", null, d.active ? "Active" : "Off")),
           h("label", { class: "ctl-active", for: "ctl-r-" + sid }, rs, h("span", null, d.research ? "Own research" : "Only my tasks"))),
-        seg,
+        h("div", { class: "ctl-model" }, eng, seg),
         h("p", { class: "ctl-note" }, (d.research
           ? "Own research on: between your tasks it reads papers, re-analyses results and proposes ideas and directions. "
-          : "Own research off: it only does the tasks and tests you give it, and sleeps when they are done. ") + (QUALITY_NOTE[d.quality] || ""))));
+          : "Own research off: it only does the tasks and tests you give it, and sleeps when they are done. ") + ENGINE_NOTE[d.engine] +
+          ((d.engine === "openai" ? OPENAI_QUALITY_NOTE : QUALITY_NOTE)[d.quality] || ""))));
     }
 
     saveBtn.addEventListener("click", async () => {
       ctlSaving = true; render();
       try {
         const out = { updated: new Date().toISOString(), students: {} };
-        model.order.forEach((sid) => { out.students[sid] = { active: ctlDraft[sid].active, research: ctlDraft[sid].research, quality: ctlDraft[sid].quality }; });
+        model.order.forEach((sid) => { out.students[sid] = { active: ctlDraft[sid].active, research: ctlDraft[sid].research, quality: ctlDraft[sid].quality, engine: ctlDraft[sid].engine }; });
         await source.putFile("control.json", b64utf8(JSON.stringify(out, null, 2) + "\n"), "supervisor: student controls");
         model.control = out;
         ctlDraft = null;
@@ -1067,8 +1123,8 @@
 
     frag.appendChild(h("section", null,
       h("div", { class: "section-head" }, h("h2", null, "Control"), h("span", { class: "row-gap" }, bulk(true), bulk(false))),
-      h("p", { class: "note", style: "margin-top:0" }, "Switch a student off and it uses no Claude tokens: no cycles at all, not even for your messages or finished jobs. " +
-        "Its cluster jobs keep running, and everything waiting is handled when you switch it back on. Quality chooses the model for each student's next cycles."),
+      h("p", { class: "note", style: "margin-top:0" }, "Switch a student off and it uses no tokens: no cycles at all, not even for your messages or finished jobs. " +
+        "Its cluster jobs keep running, and everything waiting is handled when you switch it back on. Engine and quality choose the model for each student's next cycles; a switch of engine keeps everything the student knows."),
       list,
       h("div", { class: "ctl-actions" }, resetBtn, saveBtn)));
     frag.appendChild(planSection());
