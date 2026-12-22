@@ -513,6 +513,17 @@
     }
     const sup = m.meta.from === "supervisor";
     const name = sup ? (model.lab.supervisor || "Supervisor") : st.info.name;
+    if (m.meta.report) {
+      const k = KIND[m.meta.report_kind] || KIND.progress;
+      const rid = m.meta.report, sid = st.info.id;
+      return h("div", { class: "msg summary" },
+        h("div", { class: "msg-head" }, h("b", null, name), h("span", { title: when(m.meta.date) }, rel(m.meta.date)),
+          pill(k.tone, k.icon, k.label)),
+        h("div", { class: "summary-title" }, m.meta.report_title || rid),
+        renderMd(m.body, "students/" + sid + "/thread/"),
+        h("div", null, h("button", { class: "btn small", type: "button",
+          onclick: () => { view.sub[sid] = "reports"; view.open[rid] = true; go(sid); scrollToReport(rid); } }, "Open report")));
+    }
     return h("div", { class: "msg" + (sup ? " sup" : "") },
       h("div", { class: "msg-head" }, h("b", null, name), h("span", { title: when(m.meta.date) }, rel(m.meta.date))),
       renderMd(m.body, "students/" + st.info.id + "/thread/"),

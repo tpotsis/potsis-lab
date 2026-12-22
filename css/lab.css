@@ -463,3 +463,6 @@ body.signed-out #refresh, body.signed-out #sync, body.signed-out .tabs { display
 @media (max-width: 720px) {
   .ctl-row { grid-template-columns: 1fr auto; grid-template-areas: "who active" "seg seg" "note note"; }
 }
+
+.msg.summary { border-left: 3px solid var(--accent); }
+.summary-title { font-weight: 600; font-size: 14px; }
