@@ -1096,7 +1096,7 @@
         h("div", { class: "ctl-who" },
           h("span", { class: "swatch", style: "background:" + colorOf(sid) }),
           h("div", null, h("b", null, st.info.name), h("div", { class: "muted" }, st.info.role || ""),
-            h("div", { class: "muted small" }, live.text + (last && last.model ? " \u00b7 last cycle on " + last.model + (last.effort ? " (" + last.effort + ")" : "") : "")))),
+            h("div", { class: "muted small" }, (st.info.cluster ? "Runs on " + st.info.cluster.charAt(0).toUpperCase() + st.info.cluster.slice(1) + " \u00b7 " : "") + live.text + (last && last.model ? " \u00b7 last cycle on " + last.model + (last.effort ? " (" + last.effort + ")" : "") : "")))),
         h("div", { class: "ctl-switches" },
           h("label", { class: "ctl-active", for: "ctl-" + sid }, sw, h("span", null, d.active ? "Active" : "Off")),
           h("label", { class: "ctl-active", for: "ctl-r-" + sid }, rs, h("span", null, d.research ? "Own research" : "Only my tasks"))),
