@@ -345,7 +345,8 @@
       const list = await pmap(lab.students, loadStudent, 3);
       const students = {};
       list.forEach((s) => { students[s.info.id] = s; });
-      model = { lab, students, order: lab.students.map((s) => s.id), checkedAt: Date.now() };
+      const plan = await readJSON("plan.json", null);
+      model = { lab, students, plan, order: lab.students.map((s) => s.id), checkedAt: Date.now() };
       lastSha = sha;
       return true;
     } finally {
@@ -822,8 +823,74 @@
     return grid;
   }
 
+  const PLAN_WINDOWS = [["five_hour", "5 h", "5-hour window"], ["seven_day", "Week", "Weekly limit"]];
+  function planTone(w) {
+    if (!w) return "";
+    if (w.status === "rejected" || w.utilization >= 0.95) return "critical";
+    if (w.utilization >= 0.8) return "warning";
+    return "";
+  }
+  function planReset(w) {
+    if (!w || !w.resets_at) return "";
+    const d = new Date(w.resets_at * 1000);
+    const days = (d - Date.now()) / 86400000;
+    return d.toLocaleString(undefined, days > 0.9 ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" });
+  }
+  function planMeter(w, short, big) {
+    const pct = Math.round((w.utilization || 0) * 100);
+    const tone = planTone(w);
+    return h("span", { class: "pm" + (big ? " big" : "") + (tone ? " " + tone : "") },
+      h("span", { class: "pm-l" }, short),
+      h("span", { class: "pm-bar", "aria-hidden": "true" }, h("i", { style: "width:" + Math.min(100, pct) + "%" })),
+      h("b", { class: "num" }, pct + "%"));
+  }
+  function renderPlan() {
+    const el = document.getElementById("plan");
+    if (!el) return;
+    const p = model && model.plan;
+    el.textContent = "";
+    if (!source || !p || !p.five_hour) { el.hidden = true; return; }
+    el.hidden = false;
+    const tip = [];
+    for (const [k, short, long] of PLAN_WINDOWS) {
+      const w = p[k];
+      if (!w) continue;
+      el.appendChild(planMeter(w, short));
+      tip.push(long + ": " + Math.round(w.utilization * 100) + "% used, resets " + planReset(w));
+    }
+    tip.push("Checked " + rel(p.checked || p.at));
+    el.title = tip.join("\n");
+    el.setAttribute("aria-label", "Claude plan usage. " + tip.join(". "));
+    const stale = Date.now() - new Date(p.checked || p.at).getTime() > 10 * 60000;
+    el.classList.toggle("stale", stale);
+  }
+
+  function planSection() {
+    const p = model.plan;
+    if (!p || !p.five_hour) {
+      return h("section", null, h("div", { class: "section-head" }, h("h2", null, "Your Claude plan")),
+        h("div", { class: "empty" }, "No reading yet. The monitor on the cluster (`lab monitor --start`) writes one every 2 minutes."));
+    }
+    const rows = PLAN_WINDOWS.filter(([k]) => p[k]).map(([k, short, long]) => {
+      const w = p[k];
+      const tone = planTone(w);
+      return h("div", { class: "plan-row" },
+        h("div", { class: "plan-row-head" }, h("b", null, long),
+          h("span", { class: "muted" }, (w.status === "rejected" ? "limit reached, " : "") + "resets " + planReset(w))),
+        planMeter(w, "", true),
+        tone ? h("div", { class: "plan-note" }, pill(tone, "alert", tone === "critical" ? "At the limit" : "Above 80 %")) : null);
+    });
+    return h("section", null,
+      h("div", { class: "section-head" }, h("h2", null, "Your Claude plan"),
+        h("span", { class: "muted", title: when(p.checked || p.at) }, "checked " + rel(p.checked || p.at))),
+      h("div", { class: "plan-card" }, ...rows),
+      h("p", { class: "note" }, "This is the share of your Claude plan already used, the same numbers Claude Code shows under /usage. " +
+        "It covers everything on your account: the students and your own Claude sessions. When a window reaches 100 % the students wait for its reset and then continue on their own."));
+  }
+
   function renderUsage() {
     const frag = document.createDocumentFragment();
+    frag.appendChild(planSection());
     const all = model.order.map((sid) => model.students[sid]);
     const u7 = all.flatMap((st) => usageSince(st, 7));
     const tiles = h("div", { class: "tiles" },
@@ -937,6 +1004,7 @@
     document.getElementById("demo-bar").hidden = !(source && source.demo);
     renderTabs();
     updateSync();
+    renderPlan();
     const y = window.scrollY;
     main.textContent = "";
     if (!source) {

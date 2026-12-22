@@ -406,3 +406,29 @@ body.signed-out #refresh, body.signed-out #sync, body.signed-out .tabs { display
 .welcome svg { color: var(--accent); }
 .welcome h1 { font-family: var(--font-display); font-size: 40px; font-weight: 600; letter-spacing: -0.01em; }
 .welcome p { margin: 0 0 8px; }
+
+/* Claude plan usage: compact meters in the header, larger on the Usage page */
+.plan { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--muted); font-size: 12px; padding: 4px 8px; border-radius: 8px; }
+.plan:hover { background: var(--surface-2); }
+.plan.stale { opacity: .55; }
+.pm { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pm-l { color: var(--muted); }
+.pm-bar { position: relative; width: 44px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.pm-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); }
+.pm b { color: var(--ink); font-weight: 600; font-size: 12.5px; }
+.pm.warning .pm-bar i { background: var(--warning); }
+.pm.critical .pm-bar i { background: var(--critical); }
+.pm.warning b { color: var(--warning-ink); }
+.pm.critical b { color: var(--critical-ink); }
+.pm.big { width: 100%; gap: 10px; }
+.pm.big .pm-bar { flex: 1; height: 10px; border-radius: 5px; }
+.pm.big .pm-bar i { border-radius: 5px; }
+.pm.big b { font-size: 15px; min-width: 3.2em; text-align: right; }
+.plan-card { display: grid; gap: 16px; padding: 16px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); }
+.plan-row { display: grid; gap: 6px; }
+.plan-row-head { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; flex-wrap: wrap; }
+@media (max-width: 520px) {
+  .top-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
+  .plan { order: 2; flex-basis: 100%; justify-content: flex-end; gap: 10px; padding: 0 2px; }
+  .pm-bar { width: 34px; }
+}
