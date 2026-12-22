@@ -280,6 +280,17 @@
     return t.split("\n").filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
   }
 
+  async function loadAssistant() {
+    const status = await readJSON("assistant/status.json", null);
+    const paths = [...source.files.keys()].filter((p) => /^assistant\/thread\/[^/]+\.md$/.test(p)).sort().slice(-200);
+    const messages = await pmap(paths, async (p) => {
+      const { meta, body } = parseMd(await source.text(p));
+      return { id: p.split("/").pop(), meta, body, files: (meta.files || "").split(",").map((s) => s.trim()).filter(Boolean) };
+    });
+    messages.sort((a, b) => (a.meta.date || a.id).localeCompare(b.meta.date || b.id));
+    return { status, messages };
+  }
+
   async function loadStudent(info) {
     const base = "students/" + info.id + "/";
     const [status, jobs, usage, notebook] = await Promise.all([
@@ -348,7 +359,8 @@
       list.forEach((s) => { students[s.info.id] = s; });
       const plan = await readJSON("plan.json", null);
       const control = await readJSON("control.json", null);
-      model = { lab, students, plan, control: control && control.students ? control : { students: {} }, order: lab.students.map((s) => s.id), checkedAt: Date.now() };
+      const assistant = await loadAssistant();
+      model = { lab, students, plan, assistant, control: control && control.students ? control : { students: {} }, order: lab.students.map((s) => s.id), checkedAt: Date.now() };
       lastSha = sha;
       return true;
     } finally {
@@ -435,19 +447,22 @@
   function stampNow() {
     return new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
   }
-  async function sendMessage(sid, reId, text, files) {
+  async function sendMessage(sid, reId, text, files, extraHead) {
     const stamp = stampNow();
+    const base = sid === "@assistant" ? "assistant" : "students/" + sid;
+    const who = sid === "@assistant" ? "the Lab Assistant" : sid;
     const names = [];
     for (const f of files) {
       const name = stamp + "-" + f.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80);
-      await source.put("students/" + sid + "/thread/files/" + name, await b64file(f), "supervisor: file for " + sid);
+      await source.put(base + (sid === "@assistant" ? "/files/" : "/thread/files/") + name, await b64file(f), "supervisor: file for " + who);
       names.push(name);
     }
     const head = ["---", "from: supervisor", "date: " + new Date().toISOString().slice(0, 19) + "Z"];
     if (reId) head.push("re: " + reId);
     if (names.length) head.push("files: " + names.join(", "));
+    for (const k in extraHead || {}) head.push(k + ": " + extraHead[k]);
     head.push("---", "", text.trim(), "");
-    await source.put("students/" + sid + "/thread/" + stamp + "-supervisor.md", b64utf8(head.join("\n")), "supervisor: message to " + sid);
+    await source.put(base + "/thread/" + stamp + "-supervisor.md", b64utf8(head.join("\n")), "supervisor: message to " + who);
   }
 
   // ------------------------------------------------------------ components
@@ -482,7 +497,9 @@
         files = [];
         await load(true);
         render();
-        toast("Sent. The student reads it at the next check (within about 5 minutes).");
+        if (sid === "@assistant") { chatPollUntil = Date.now() + 15 * 60000; scheduleChatPoll(); }
+        toast(sid === "@assistant" ? "Sent. The Lab Assistant picks it up within about 15 seconds."
+          : "Sent. The student reads it within about a minute, or when its current cycle ends.");
       } catch (e) {
         err.textContent = "Not sent: " + e.message;
         err.hidden = false;
@@ -913,6 +930,66 @@
         "It covers everything on your account: the students and your own Claude sessions. When a window reaches 100 % the students wait for its reset and then continue on their own."));
   }
 
+  let chatPollUntil = 0, chatTimer = 0, chatSeen = -1;
+  function scheduleChatPoll() {
+    clearTimeout(chatTimer);
+    const a = model && model.assistant;
+    const busy = a && a.status && a.status.state === "working";
+    if (view.page !== "assistant" || !(busy || Date.now() < chatPollUntil)) return;
+    chatTimer = setTimeout(async () => { await refresh(false); scheduleChatPoll(); }, 8000);
+  }
+
+  function renderAssistant() {
+    const frag = document.createDocumentFragment();
+    const a = model.assistant || { status: null, messages: [] };
+    const s = a.status || {};
+    const age = s.heartbeat ? (Date.now() - new Date(s.heartbeat).getTime()) / 60000 : Infinity;
+    const online = age < Math.max(45, (model.lab.heartbeat_minutes || 30) * 1.5);
+    const working = online && s.state === "working";
+    const chip = !s.heartbeat ? pill("", "pause", "Not started")
+      : !online ? pill("critical", "alert", "Offline")
+      : working ? pill("active", "play", "Working") : pill("good", "check", "Ready");
+    const newBtn = h("button", { class: "btn small", type: "button" }, "New conversation");
+    newBtn.addEventListener("click", async () => {
+      if (!confirm("Start a new conversation? The assistant forgets the current one (the messages stay here).")) return;
+      newBtn.disabled = true;
+      try {
+        await sendMessage("@assistant", "", "(new conversation)", [], { reset: "true" });
+        chatPollUntil = Date.now() + 5 * 60000;
+        await load(true); render(); scheduleChatPoll();
+      } catch (e) { toast("Not sent: " + e.message); newBtn.disabled = false; }
+    });
+    frag.appendChild(h("section", null,
+      h("div", { class: "section-head" }, h("h2", null, "Lab Assistant"), h("span", { class: "row-gap" }, chip, newBtn)),
+      h("p", { class: "note", style: "margin-top:0" }, "Talk to Claude running on " + (s.host || "the cluster") +
+        ". It can look at files and jobs, make figures, run short analyses and manage the students. It asks before anything that is hard to undo or uses significant resources, and it never deletes files or cancels jobs: it gives you the command instead.")));
+
+    const tw = h("div", { class: "thread chat", style: "margin-top:0" });
+    const shown = a.messages.filter((m) => !(m.meta.reset && m.body.trim() === "(new conversation)"));
+    if (!shown.length) tw.appendChild(h("div", { class: "empty" }, online ? "Ask anything about the cluster, your runs or the lab." : "The Lab Assistant is not running on the cluster yet."));
+    for (const m of shown) {
+      const sup = m.meta.from === "supervisor";
+      tw.appendChild(h("div", { class: "msg" + (sup ? " sup" : "") },
+        h("div", { class: "msg-head" }, h("b", null, sup ? (model.lab.supervisor || "You") : "Lab Assistant"),
+          h("span", { title: when(m.meta.date) }, rel(m.meta.date)),
+          !sup && m.meta.cost_usd ? h("span", { class: "num", title: "API-equivalent cost; not billed on a subscription" }, "$" + Number(m.meta.cost_usd).toFixed(2)) : null),
+        renderMd(m.body, "assistant/"),
+        m.files.length ? fileList("assistant/files/", m.files) : null));
+    }
+    if (working) {
+      tw.appendChild(h("div", { class: "msg typing" }, h("div", { class: "msg-head" }, h("b", null, "Lab Assistant")),
+        h("div", null, "Working on it" + (s.since ? ", " + rel(s.since).replace(" ago", "") + " so far" : "") + " ", h("span", { class: "dots" }, h("i"), h("i"), h("i")))));
+    }
+    tw.appendChild(composer("@assistant", "", "Message to the Lab Assistant"));
+    frag.appendChild(h("section", null, tw));
+    if (chatSeen !== shown.length) {
+      chatSeen = shown.length;
+      setTimeout(() => { const c = document.querySelector(".chat .composer"); if (c) c.scrollIntoView({ block: "end" }); }, 50);
+    }
+    setTimeout(scheduleChatPoll, 0);
+    return frag;
+  }
+
   const QUALITY_ORDER = ["low", "high", "very_high"];
   const QUALITY_NOTE = {
     low: "Cheapest model, about 1/40 of the cost of Opus. Fine for reading and simple checks, weaker on hard analysis and writing.",
@@ -1091,6 +1168,7 @@
         tabs.appendChild(mk(sid, st.info.name, h("span", { class: "dot " + tone, title: (STATE[s.state] || {}).label || "" })));
       }
     }
+    tabs.appendChild(mk("assistant", "Lab Assistant"));
     tabs.appendChild(mk("control", "Control"));
     tabs.appendChild(mk("usage", "Usage"));
     document.title = (items.length ? "(" + items.length + ") " : "") + ((model && model.lab.lab_name) || "Potsis Lab");
@@ -1129,6 +1207,7 @@
     if (view.page !== "control" && !ctlSaving) ctlDraft = null;
     if (view.page === "usage") main.appendChild(renderUsage());
     else if (view.page === "control") main.appendChild(renderControl());
+    else if (view.page === "assistant") main.appendChild(renderAssistant());
     else if (model.students[view.page]) main.appendChild(renderStudent(view.page));
     else { view.page = "overview"; main.appendChild(renderOverview()); }
     window.scrollTo(0, y);
