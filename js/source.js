@@ -5,7 +5,8 @@
   const MIME = {
     png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
     svg: "image/svg+xml", pdf: "application/pdf", csv: "text/csv", txt: "text/plain", md: "text/markdown",
-    json: "application/json",
+    json: "application/json", doc: "application/msword",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   };
   const mimeOf = (path) => MIME[(path.split(".").pop() || "").toLowerCase()] || "application/octet-stream";
 

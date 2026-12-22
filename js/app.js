@@ -221,7 +221,11 @@
       const url = await source.blobURL(path);
       if (!url) return;
       if (/\.(png|jpe?g|gif|webp|svg)$/i.test(path)) return openLightbox(path, path.split("/").pop());
-      const a = h("a", { href: url, target: "_blank", rel: "noopener" });
+      const name = path.split("/").pop();
+      // Browsers show these in a tab; anything else (Word, ...) is downloaded under its own name.
+      const a = /\.(pdf|txt|md|csv|json)$/i.test(path)
+        ? h("a", { href: url, target: "_blank", rel: "noopener" })
+        : h("a", { href: url, download: name });
       document.body.appendChild(a);
       a.click();
       a.remove();
