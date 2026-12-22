@@ -604,8 +604,9 @@
     const live = liveness(st);
     const active = jobsActive(st);
     const last = st.reports[0];
+    const off = !ctlOf(sid).active;
     const card = h("article", {
-      class: "card", style: "--sc:" + colorOf(sid), tabindex: "0", role: "link",
+      class: "card" + (off ? " off" : ""), style: "--sc:" + colorOf(sid), tabindex: "0", role: "link",
       "aria-label": st.info.name + ", open student page",
       onclick: () => go(sid), onkeydown: (e) => { if (e.key === "Enter") go(sid); },
     });
@@ -613,8 +614,11 @@
     card.appendChild(h("div", { class: "card-body" },
       h("div", { class: "card-head" },
         h("div", null, h("div", { class: "card-name" }, st.info.name), h("div", { class: "card-role" }, st.info.role || "")),
-        statePill(st)),
-      alert ? pill(alert.tone, "alert", alert.label) : null,
+        off ? pill("", "pause", "Off") : statePill(st)),
+      off ? h("div", { class: "card-off" }, h("b", null, "Switched off. "),
+        "It uses no tokens and runs no cycles; its jobs keep running. Turn it on in ",
+        h("a", { href: "#control", onclick: (e) => e.stopPropagation() }, "Control"), ".") : null,
+      alert && !off ? pill(alert.tone, "alert", alert.label) : null,
       h("div", { class: "card-headline" }, s.headline || "No status yet"),
       s.detail ? h("div", { class: "card-detail" }, s.detail) : null,
       h("div", { class: "facts" },

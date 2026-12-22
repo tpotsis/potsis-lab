@@ -466,3 +466,10 @@ body.signed-out #refresh, body.signed-out #sync, body.signed-out .tabs { display
 
 .msg.summary { border-left: 3px solid var(--accent); }
 .summary-title { font-weight: 600; font-size: 14px; }
+
+/* A student switched off in Control */
+.card.off { background: var(--surface-2); }
+.card.off .card-name, .card.off .card-headline { color: var(--muted); }
+.card.off .card-fig { opacity: .5; filter: grayscale(1); }
+.card-off { font-size: 13.5px; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px dashed var(--line); color: var(--ink); }
+.card-off a { color: var(--accent); }
