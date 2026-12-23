@@ -771,9 +771,9 @@
         h("span", { class: "chip num" }, active.length + " active job" + (active.length === 1 ? "" : "s")),
         h("span", { class: "chip num" }, fmtH(coreHours(st, 7)) + " core-h in 7 d"))));
 
-    const sub = view.sub[sid] || "reports";
+    const sub = view.sub[sid] || "discussion";
     const general = st.messages.filter((m) => m.peer || !m.meta.re);
-    const tabs = [["reports", "Reports", st.reports.length], ["discussion", "Discussion", general.length], ["jobs", "Jobs", active.length],
+    const tabs = [["discussion", "Discussion", general.length], ["reports", "Reports", st.reports.length], ["jobs", "Jobs", active.length],
       ["notebook", "Notebook", null], ["usage", "Usage", null]];
     const bar = h("div", { class: "subtabs", role: "tablist" });
     for (const [id, label, n] of tabs) {
@@ -796,6 +796,10 @@
       general.forEach((m) => tw.appendChild(messageEl(st, m)));
       tw.appendChild(composer(sid, "", "Message to " + st.info.name + " (not about a specific report)"));
       box.appendChild(tw);
+      // Jump to the latest messages when the Discussion opens, and again when a new message arrives.
+      const key = sid + ":" + general.length;
+      if (key !== prevDiscKey) setTimeout(() => { const c = tw.querySelector(".composer"); if (c) c.scrollIntoView({ block: "end" }); }, 60);
+      discKey = key;
     } else if (sub === "jobs") {
       box.appendChild(jobsTable(st));
     } else if (sub === "notebook") {
@@ -973,6 +977,7 @@
   }
 
   let chatPollUntil = 0, chatTimer = 0, chatSeen = -1;
+  let discKey = null, prevDiscKey = null; // student Discussion last shown, to scroll to the newest message once
   function scheduleChatPoll() {
     clearTimeout(chatTimer);
     const a = model && model.assistant;
@@ -1255,6 +1260,8 @@
     updateSync();
     renderPlan();
     const y = window.scrollY;
+    prevDiscKey = discKey;
+    discKey = null;
     main.textContent = "";
     if (!source) {
       main.appendChild(renderWelcome());
