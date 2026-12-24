@@ -1018,8 +1018,7 @@
       const sup = m.meta.from === "supervisor";
       tw.appendChild(h("div", { class: "msg" + (sup ? " sup" : "") },
         h("div", { class: "msg-head" }, h("b", null, sup ? (model.lab.supervisor || "You") : "Lab Assistant"),
-          h("span", { title: when(m.meta.date) }, rel(m.meta.date)),
-          !sup && m.meta.cost_usd ? h("span", { class: "num", title: "API-equivalent cost; not billed on a subscription" }, "$" + Number(m.meta.cost_usd).toFixed(2)) : null),
+          h("span", { title: when(m.meta.date) }, rel(m.meta.date))),
         renderMd(m.body, "assistant/"),
         m.files.length ? fileList("assistant/files/", m.files) : null));
     }
