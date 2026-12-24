@@ -15,6 +15,7 @@
   --s-benchmarks: #00b894;
   --s-rom: #f2a600;
   --s-cfi: #ee7fac;
+  --s-jimi: #8a63d2;
 
   --good: #0aac23;
   --warning: #fbb315;
@@ -49,6 +50,7 @@
     --s-benchmarks: #00a888;
     --s-rom: #d28e05;
     --s-cfi: #e24d8b;
+    --s-jimi: #a283e6;
     --good-ink: #5fd672;
     --warning-ink: #fbc54a;
     --serious-ink: #f5a37c;

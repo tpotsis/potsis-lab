@@ -30,7 +30,7 @@
     needs_you: { label: "Needs you", tone: "warning", icon: "alert" },
     target_reached: { label: "Target reached", tone: "good", icon: "check" },
   };
-  const COLORS = ["var(--s-inflow)", "var(--s-loads)", "var(--s-benchmarks)", "var(--s-rom)", "var(--s-cfi)"];
+  const COLORS = ["var(--s-inflow)", "var(--s-loads)", "var(--s-benchmarks)", "var(--s-rom)", "var(--s-cfi)", "var(--s-jimi)"];
   const ICON = {
     play: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/>',
     chart: '<path d="M2.5 13.5h11M4.5 11V7.5M8 11V4M11.5 11V6" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/>',
