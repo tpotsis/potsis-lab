@@ -475,13 +475,19 @@
     const id = "reply-" + sid + "-" + (reId || "general").replace(/[^A-Za-z0-9-]/g, "");
     const ta = h("textarea", { id, placeholder: placeholder || "Write to the student", "aria-label": placeholder || "Message" });
     ta.value = safeStore("get", key) || "";
-    ta.addEventListener("input", () => safeStore(ta.value ? "set" : "del", key, ta.value));
-    ta.addEventListener("blur", () => { if (pendingRender) setTimeout(() => { if (!editing()) render(); }, 200); });
+    const saveDraft = () => safeStore(ta.value ? "set" : "del", key, ta.value);
+    ta.addEventListener("input", saveDraft);
+    ta.addEventListener("change", saveDraft);
+    ta.addEventListener("blur", saveDraft);
+    ta.addEventListener("blur", () => { if (pendingRender) setTimeout(() => { if (!editing() && !hasDraft()) render(); }, 200); });
     let files = [];
     const fileInfo = h("span", { class: "grow" });
     const err = h("div", { class: "err", hidden: true });
     const input = h("input", { type: "file", multiple: true, id: id + "-files" });
+    input.addEventListener("click", () => { saveDraft(); pickerOpenUntil = Date.now() + 120000; });
+    input.addEventListener("cancel", () => { pickerOpenUntil = 0; });
     input.addEventListener("change", () => {
+      pickerOpenUntil = 0;
       files = [...input.files];
       const big = files.find((f) => f.size > 25e6);
       if (big) { err.textContent = big.name + " is larger than 25 MB."; err.hidden = false; files = []; input.value = ""; }
@@ -499,6 +505,7 @@
         safeStore("del", key);
         ta.value = "";
         files = [];
+        input.value = "";
         await load(true);
         render();
         if (sid === "@assistant") { chatPollUntil = Date.now() + 15 * 60000; scheduleChatPoll(); }
@@ -1180,9 +1187,18 @@
   }
 
   // ------------------------------------------------------------ shell
+  // Clicking Attach moves focus out of the text box; without these checks the auto-refresh rebuilt the
+  // message box while the file picker was open and the draft and chosen files were lost.
+  let pickerOpenUntil = 0;
   function editing() {
     const a = document.activeElement;
-    return a && a.tagName === "TEXTAREA";
+    return (a && a.tagName === "TEXTAREA") || Date.now() < pickerOpenUntil;
+  }
+  // Auto-refresh only (not navigation): also wait while a message box holds unsent text or files.
+  function hasDraft() {
+    for (const t of document.querySelectorAll(".composer textarea")) if (t.value.trim()) return true;
+    for (const f of document.querySelectorAll('.composer input[type="file"]')) if (f.files && f.files.length) return true;
+    return false;
   }
   function go(page) {
     if (location.hash !== "#" + page) location.hash = page;
@@ -1282,7 +1298,8 @@
   async function refresh(force) {
     try {
       const changed = await load(force);
-      if (changed || force) render();
+      if ((changed || force) && hasDraft()) { pendingRender = true; renderTabs(); updateSync(); }
+      else if (changed || force) render();
       else { renderTabs(); updateSync(); }
     } catch (e) {
       updateSync();
