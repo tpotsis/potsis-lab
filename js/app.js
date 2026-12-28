@@ -809,8 +809,13 @@
     const frag = document.createDocumentFragment();
     const alert = s.alert && s.alert.kind ? (ALERTS[s.alert.kind] || { label: s.alert.kind, tone: "warning" }) : null;
     const active = jobsActive(st);
-    frag.appendChild(h("section", { class: "s-head" },
-      h("div", { class: "s-title" }, h("h1", { style: "border-left:4px solid " + colorOf(sid) + ";padding-left:12px" }, st.info.name), statePill(st)),
+    // Compact head (name, state, liveness); the full status lives in the Status tab so that the tabs stay close
+    // to the conversation and no scrolling is needed to switch between Discussion, Status and Reports.
+    const liveDot = h("span", { class: "dot " + (live.kind === "offline" ? "critical" : live.kind === "cycle" ? "active" : live.kind === "ok" ? "good" : "") });
+    frag.appendChild(h("section", { class: "s-head compact" },
+      h("div", { class: "s-title" }, h("h1", { style: "border-left:4px solid " + colorOf(sid) + ";padding-left:12px" }, st.info.name), statePill(st),
+        h("span", { class: "chip small" }, liveDot, live.text))));
+    const statusBox = h("section", { class: "s-head" },
       h("div", { class: "s-role" }, st.info.role || ""),
       h("div", { class: "s-headline" }, s.headline || "No status yet"),
       s.detail ? h("div", { class: "s-detail" }, s.detail) : null,
@@ -822,18 +827,21 @@
         h("span", { class: "chip num" }, (s.cycles_24h != null ? s.cycles_24h : (s.cycles_today || 0)) + " cycles in the last 24 h"),
         s.next_wake && !s.paused ? h("span", { class: "chip num" }, "Next scheduled wake-up " + rel(s.next_wake)) : null,
         h("span", { class: "chip num" }, active.length + " active job" + (active.length === 1 ? "" : "s")),
-        h("span", { class: "chip num" }, fmtH(coreHours(st, 7)) + " core-h in 7 d"))));
+        h("span", { class: "chip num" }, fmtH(coreHours(st, 7)) + " core-h in 7 d")),
+      st.info.discuss ? discussBar(st) : null);
 
     const sub = view.sub[sid] || "discussion";
     const general = st.messages.filter((m) => m.peer || !m.meta.re);
-    const tabs = [["discussion", "Discussion", general.length], ["reports", "Reports", st.reports.length], ["jobs", "Jobs", active.length],
-      ["notebook", "Notebook", null], ["usage", "Usage", null]];
-    const bar = h("div", { class: "subtabs", role: "tablist" });
+    const tabs = [["discussion", "Discussion", general.length], ["status", "Status", null], ["reports", "Reports", st.reports.length],
+      ["jobs", "Jobs", active.length], ["notebook", "Notebook", null], ["usage", "Usage", null]];
+    const warn = !!alert || live.kind === "offline";
+    const bar = h("div", { class: "subtabs sticky-tabs", role: "tablist" });
     for (const [id, label, n] of tabs) {
       bar.appendChild(h("button", {
         class: "subtab", role: "tab", type: "button", "aria-selected": String(sub === id),
         onclick: () => { view.sub[sid] = id; render(); },
-      }, label, n !== null ? h("span", { class: "n" }, n) : null));
+      }, label, n !== null ? h("span", { class: "n" }, n) : null,
+        id === "status" && warn ? h("span", { class: "tab-alert", title: "Needs attention" }, "!") : null));
     }
     frag.appendChild(bar);
 
@@ -854,6 +862,8 @@
       const key = sid + ":" + general.length;
       if (key !== prevDiscKey) setTimeout(() => { const c = tw.querySelector(".composer"); if (c) c.scrollIntoView({ block: "end" }); }, 60);
       discKey = key;
+    } else if (sub === "status") {
+      box.appendChild(statusBox);
     } else if (sub === "jobs") {
       box.appendChild(jobsTable(st));
     } else if (sub === "notebook") {
@@ -1439,6 +1449,12 @@
     document.getElementById("lb-close").addEventListener("click", () => document.getElementById("lightbox").close());
     document.getElementById("lightbox").addEventListener("click", (e) => { if (e.target.id === "lightbox") e.target.close(); });
     window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
+    // keep the student tabs pinned just under the (variable-height) site header
+    const topEl = document.querySelector("header.top");
+    const setTopH = () => { if (topEl) document.documentElement.style.setProperty("--top-h", topEl.offsetHeight + "px"); };
+    setTopH();
+    window.addEventListener("resize", setTopH);
+    if (window.ResizeObserver && topEl) new ResizeObserver(setTopH).observe(topEl);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && source && !source.demo) refresh(false); });
     setInterval(() => {
       if (document.visibilityState === "visible" && source && !source.demo) refresh(false);
