@@ -425,26 +425,23 @@
     await source.putFile("discuss.json", b64utf8(JSON.stringify(out, null, 2) + "\n"), "supervisor: " + sid + " discussion " + (on ? "on" : "off"));
     model.discuss = out;
   }
-  function discussBar(st) {
-    const sid = st.info.id, on = discussOn(sid), s = st.status || {};
-    const btn = h("button", { class: "btn " + (on ? "" : "primary"), type: "button" }, on ? "End discussion" : "Discuss");
+  function discussBtn(st) {
+    const sid = st.info.id, on = discussOn(sid);
+    const btn = h("button", { class: "btn small discuss-btn" + (on ? " on" : ""), type: "button",
+      title: on ? "End the discussion: the student summarises the plan and starts working" : "Discuss before the next work cycle" },
+      on ? "End discussion" : "Discuss");
     btn.addEventListener("click", async () => {
       btn.disabled = true;
       try {
         await setDiscuss(sid, !on);
-        toast(on ? st.info.name + " will summarise the plan and start a work cycle."
-          : st.info.name + " is in discussion mode within seconds: no new work cycles, quick replies to every message.");
+        toast(on ? "Discussion ended." : "Discussion mode on.");
         refresh(true);
       } catch (e) {
         toast("Could not switch: " + e.message);
         btn.disabled = false;
       }
     });
-    const note = on
-      ? (s.discuss_replying ? "Replying to you now. " : "") + "Discussion mode: " + st.info.name + " answers each message within about a minute and starts no new work. " +
-        "The plan is kept at the top of the notebook. Press End discussion to let " + st.info.name + " start working on it (it also ends after 3 hours without a message)."
-      : "Press Discuss to talk things through before the next work cycle: " + st.info.name + " stops starting cycles and answers each message within about a minute.";
-    return h("div", { class: "discuss-bar" + (on ? " on" : "") }, btn, h("span", { class: "muted small" }, note));
+    return btn;
   }
 
   function attentionItems() {
@@ -827,8 +824,7 @@
         h("span", { class: "chip num" }, (s.cycles_24h != null ? s.cycles_24h : (s.cycles_today || 0)) + " cycles in the last 24 h"),
         s.next_wake && !s.paused ? h("span", { class: "chip num" }, "Next scheduled wake-up " + rel(s.next_wake)) : null,
         h("span", { class: "chip num" }, active.length + " active job" + (active.length === 1 ? "" : "s")),
-        h("span", { class: "chip num" }, fmtH(coreHours(st, 7)) + " core-h in 7 d")),
-      st.info.discuss ? discussBar(st) : null);
+        h("span", { class: "chip num" }, fmtH(coreHours(st, 7)) + " core-h in 7 d")));
 
     const sub = view.sub[sid] || "discussion";
     const general = st.messages.filter((m) => m.peer || !m.meta.re);
@@ -843,6 +839,7 @@
       }, label, n !== null ? h("span", { class: "n" }, n) : null,
         id === "status" && warn ? h("span", { class: "tab-alert", title: "Needs attention" }, "!") : null));
     }
+    if (st.info.discuss) bar.appendChild(discussBtn(st));
     frag.appendChild(bar);
 
     const box = h("section");
@@ -853,7 +850,6 @@
       box.appendChild(list);
     } else if (sub === "discussion") {
       const tw = h("div", { class: "thread", style: "margin-top:0" });
-      if (st.info.discuss) box.appendChild(discussBar(st));
       if (!general.length) tw.appendChild(h("div", { class: "empty" }, "No general messages yet. Messages about a report are shown under that report."));
       general.forEach((m) => tw.appendChild(messageEl(st, m)));
       tw.appendChild(composer(sid, "", "Message to " + st.info.name + " (not about a specific report)"));
@@ -1448,7 +1444,7 @@
     document.getElementById("cfg-demo").hidden = !window.LabDemo;
     document.getElementById("lb-close").addEventListener("click", () => document.getElementById("lightbox").close());
     document.getElementById("lightbox").addEventListener("click", (e) => { if (e.target.id === "lightbox") e.target.close(); });
-    window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
+    window.addEventListener("hashchange", () => { chatSeen = -1; render(); window.scrollTo(0, 0); });
     // keep the student tabs pinned just under the (variable-height) site header
     const topEl = document.querySelector("header.top");
     const setTopH = () => { if (topEl) document.documentElement.style.setProperty("--top-h", topEl.offsetHeight + "px"); };
