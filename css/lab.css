@@ -503,3 +503,9 @@ body.signed-out #refresh, body.signed-out #sync, body.signed-out .tabs { display
 .dots i:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .dots i { animation: none; } }
+
+/* Discussion mode bar (trial) */
+.discuss-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; margin: 0 0 12px;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.discuss-bar.on { border-color: var(--accent); background: var(--accent-soft); }
+.discuss-bar .muted { flex: 1 1 240px; }

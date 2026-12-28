@@ -363,8 +363,10 @@
       list.forEach((s) => { students[s.info.id] = s; });
       const plan = await readJSON("plan.json", null);
       const control = await readJSON("control.json", null);
+      const discuss = await readJSON("discuss.json", null);
       const assistant = await loadAssistant();
-      model = { lab, students, plan, assistant, control: control && control.students ? control : { students: {} }, order: lab.students.map((s) => s.id), checkedAt: Date.now() };
+      model = { lab, students, plan, assistant, control: control && control.students ? control : { students: {} },
+        discuss: discuss && discuss.students ? discuss : { students: {} }, order: lab.students.map((s) => s.id), checkedAt: Date.now() };
       lastSha = sha;
       return true;
     } finally {
@@ -399,6 +401,9 @@
       return { kind: "off", text: s.deactivated ? "Deactivated by you " + rel(s.deactivated_since || s.heartbeat) : "Deactivating within 2 minutes" };
     }
     if (s.stopped) return { kind: "new", text: "Stopped by you " + rel(s.heartbeat) };
+    if (st.info.discuss && discussOn(st.info.id)) {
+      return { kind: "cycle", text: s.discuss_replying ? "In discussion: replying to you now" : s.discussing ? "In discussion with you" : "Entering discussion mode" };
+    }
     const age = (Date.now() - new Date(s.heartbeat).getTime()) / 60000;
     if (s.cycle_running && s.cycle_started) {
       const cAge = (Date.now() - new Date(s.cycle_started).getTime()) / 60000;
@@ -407,6 +412,39 @@
     const limit = Math.max(45, ((model.lab.heartbeat_minutes || 30) * 1.5));
     if (age > limit) return { kind: "offline", text: "Offline: last seen " + rel(s.heartbeat) + (s.host ? " on " + s.host : "") };
     return { kind: "ok", text: "Seen " + rel(s.heartbeat) + (s.host ? " on " + s.host : "") };
+  }
+
+  // Discussion mode (trial): the supervisor's Discuss switch, stored in discuss.json
+  function discussOn(sid) {
+    const d = model && model.discuss && model.discuss.students[sid];
+    return !!(d && d.on);
+  }
+  async function setDiscuss(sid, on) {
+    const out = { updated: new Date().toISOString(), students: Object.assign({}, model.discuss.students) };
+    out.students[sid] = on ? { on: true, since: new Date().toISOString() } : { on: false, since: "" };
+    await source.putFile("discuss.json", b64utf8(JSON.stringify(out, null, 2) + "\n"), "supervisor: " + sid + " discussion " + (on ? "on" : "off"));
+    model.discuss = out;
+  }
+  function discussBar(st) {
+    const sid = st.info.id, on = discussOn(sid), s = st.status || {};
+    const btn = h("button", { class: "btn " + (on ? "" : "primary"), type: "button" }, on ? "End discussion" : "Discuss");
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        await setDiscuss(sid, !on);
+        toast(on ? st.info.name + " will summarise the plan and start a work cycle."
+          : st.info.name + " is in discussion mode within seconds: no new work cycles, quick replies to every message.");
+        refresh(true);
+      } catch (e) {
+        toast("Could not switch: " + e.message);
+        btn.disabled = false;
+      }
+    });
+    const note = on
+      ? (s.discuss_replying ? "Replying to you now. " : "") + "Discussion mode: " + st.info.name + " answers each message within about a minute and starts no new work. " +
+        "The plan is kept at the top of the notebook. Press End discussion to let " + st.info.name + " start working on it (it also ends after 3 hours without a message)."
+      : "Press Discuss to talk things through before the next work cycle: " + st.info.name + " stops starting cycles and answers each message within about a minute.";
+    return h("div", { class: "discuss-bar" + (on ? " on" : "") }, btn, h("span", { class: "muted small" }, note));
   }
 
   function attentionItems() {
@@ -510,6 +548,7 @@
         render();
         if (sid === "@assistant") { chatPollUntil = Date.now() + 15 * 60000; scheduleChatPoll(); }
         toast(sid === "@assistant" ? "Sent. The Lab Assistant picks it up within about 15 seconds."
+          : discussOn(sid) ? "Sent. In discussion mode: the reply comes within about a minute."
           : "Sent. The student reads it within about a minute, or when its current cycle ends.");
       } catch (e) {
         err.textContent = "Not sent: " + e.message;
@@ -806,6 +845,7 @@
       box.appendChild(list);
     } else if (sub === "discussion") {
       const tw = h("div", { class: "thread", style: "margin-top:0" });
+      if (st.info.discuss) box.appendChild(discussBar(st));
       if (!general.length) tw.appendChild(h("div", { class: "empty" }, "No general messages yet. Messages about a report are shown under that report."));
       general.forEach((m) => tw.appendChild(messageEl(st, m)));
       tw.appendChild(composer(sid, "", "Message to " + st.info.name + " (not about a specific report)"));
