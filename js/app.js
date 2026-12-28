@@ -518,6 +518,13 @@
         sendBtn.textContent = "Send";
       }
     });
+    // Enter sends, Shift+Enter starts a new line (ignored while an input method is composing text)
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        if (!sendBtn.disabled) sendBtn.click();
+      }
+    });
     return h("div", { class: "composer" }, ta,
       h("div", { class: "composer-row" },
         h("label", { class: "btn small", for: id + "-files" }, icon("clip", 14), "Attach", input),
