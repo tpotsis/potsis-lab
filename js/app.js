@@ -217,6 +217,29 @@
 
   // ------------------------------------------------------------ files
   async function openFile(path) {
+    if (/\.html?$/i.test(path)) {
+      // Show HTML (e.g. interactive plots) in a new tab inside a sandboxed frame: its scripts run, but it gets
+      // its own origin and cannot read this site's storage (the GitHub token). The tab is opened before any
+      // await so that pop-up blockers accept it.
+      const name = path.split("/").pop();
+      const w = window.open("", "_blank");
+      if (!w) { toast("Allow pop-ups for this site to open HTML files."); return; }
+      w.document.title = name;
+      w.document.body.style.margin = "0";
+      w.document.body.textContent = "Loading " + name + "...";
+      try {
+        const html = await source.text(path);
+        const fr = w.document.createElement("iframe");
+        fr.setAttribute("sandbox", "allow-scripts allow-popups allow-downloads");
+        fr.style.cssText = "border:0;width:100vw;height:100vh;display:block";
+        fr.srcdoc = html;
+        w.document.body.textContent = "";
+        w.document.body.appendChild(fr);
+      } catch (e) {
+        w.document.body.textContent = "Could not open " + name + ": " + e.message;
+      }
+      return;
+    }
     try {
       const url = await source.blobURL(path);
       if (!url) return;
