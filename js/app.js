@@ -555,27 +555,30 @@
     const sendBtn = h("button", { class: "btn primary", type: "button" }, "Send");
     sendBtn.addEventListener("click", async () => {
       if (!ta.value.trim() && !files.length) return;
-      sendBtn.disabled = true;
-      sendBtn.textContent = "Sending";
+      // Chat-like: show the message at once, clear the box, send in the background, then poll for the reply.
+      const text = ta.value || "(files attached)";
+      const sendFiles = files;
+      const pend = { key: sid + "|" + (reId || ""), text: text.trim(), files: sendFiles.map((f) => f.name), at: Date.now(), state: "sending" };
+      pendingOut.push(pend);
+      safeStore("del", key);
+      ta.value = "";
+      files = [];
+      input.value = "";
+      fileInfo.textContent = "";
       err.hidden = true;
+      render();
       try {
-        await sendMessage(sid, reId, ta.value || "(files attached)", files);
-        safeStore("del", key);
-        ta.value = "";
-        files = [];
-        input.value = "";
-        await load(true);
-        render();
-        if (sid === "@assistant") { chatPollUntil = Date.now() + 15 * 60000; scheduleChatPoll(); }
-        toast(sid === "@assistant" ? "Sent. The Lab Assistant picks it up within about 15 seconds."
-          : discussOn(sid) ? "Sent. In discussion mode: the reply comes within about a minute."
-          : "Sent. The student reads it within about a minute, or when its current cycle ends.");
+        await sendMessage(sid, reId, text, sendFiles);
+        pend.state = "sent";
+        pollUntil[sid] = Date.now() + 20 * 60000;
+        if (sid === "@assistant") chatPollUntil = Date.now() + 15 * 60000;
+        refresh(true).then(() => schedulePoll());
       } catch (e) {
-        err.textContent = "Not sent: " + e.message;
-        err.hidden = false;
-        sendBtn.disabled = false;
-        sendBtn.textContent = "Send";
+        pend.state = "failed";
+        pend.error = e.message;
+        safeStore("set", key, text);
       }
+      render();
     });
     // Enter sends, Shift+Enter starts a new line (ignored while an input method is composing text)
     ta.addEventListener("keydown", (e) => {
@@ -657,6 +660,7 @@
     const thread = st.messages.filter((m) => m.meta.re === r.id);
     const tw = h("div", { class: "thread" }, h("div", { class: "thread-title" }, "Discussion of this report"));
     thread.forEach((m) => tw.appendChild(messageEl(st, m)));
+    pendingFor(st.info.id + "|" + r.id, thread).forEach((p) => tw.appendChild(pendingEl(p)));
     if (!thread.length) tw.appendChild(h("div", { class: "muted", style: "font-size:13.5px" }, "No replies yet."));
     tw.appendChild(composer(st.info.id, r.id, r.meta.kind === "needs_you" ? "Your decision or feedback" : "Feedback on this report"));
     if (r.meta.kind === "request" && !supervisorReplies(st, r.id).length) {
@@ -875,12 +879,19 @@
       const tw = h("div", { class: "thread", style: "margin-top:0" });
       if (!general.length) tw.appendChild(h("div", { class: "empty" }, "No general messages yet. Messages about a report are shown under that report."));
       general.forEach((m) => tw.appendChild(messageEl(st, m)));
+      const pend = pendingFor(sid + "|", st.messages);
+      pend.forEach((p) => tw.appendChild(pendingEl(p)));
+      const lastSup = general.length && general[general.length - 1].meta.from === "supervisor";
+      if (s.discuss_replying) tw.appendChild(typingEl(st.info.name, "Replying"));
+      else if ((lastSup || pend.some((p) => p.state === "sent")) && Date.now() < (pollUntil[sid] || 0))
+        tw.appendChild(typingEl(st.info.name, discussOn(sid) ? "Will reply in about a minute" : "Reads it at the next check"));
       tw.appendChild(composer(sid, "", "Message to " + st.info.name + " (not about a specific report)"));
       box.appendChild(tw);
       // Jump to the latest messages when the Discussion opens, and again when a new message arrives.
-      const key = sid + ":" + general.length;
+      const key = sid + ":" + general.length + ":" + pend.map((p) => p.state).join(",") + ":" + (s.discuss_replying ? 1 : 0);
       if (key !== prevDiscKey) setTimeout(() => { const c = tw.querySelector(".composer"); if (c) c.scrollIntoView({ block: "end" }); }, 60);
       discKey = key;
+      setTimeout(schedulePoll, 0);
     } else if (sub === "status") {
       box.appendChild(statusBox);
     } else if (sub === "jobs") {
@@ -1060,6 +1071,38 @@
   }
 
   let chatPollUntil = 0, chatTimer = 0, chatSeen = -1;
+  // Messages shown before the site has them back from GitHub ("sending", "sent", "failed"), and fast polling
+  // after a send so the student's reply appears without a manual refresh.
+  const pendingOut = [];
+  const pollUntil = {};
+  let pollTimer = 0;
+  function pendingFor(key, have) {
+    const sup = have.filter((m) => m.meta && m.meta.from === "supervisor").map((m) => (m.body || "").trim());
+    for (let i = pendingOut.length - 1; i >= 0; i--) {
+      const p = pendingOut[i];
+      if (p.key === key && p.state !== "failed" && sup.includes(p.text)) pendingOut.splice(i, 1);
+      else if (Date.now() - p.at > 30 * 60000 && p.state === "sent") pendingOut.splice(i, 1);
+      else if (Date.now() - p.at > 2 * 60000 && p.state === "failed") pendingOut.splice(i, 1);
+    }
+    return pendingOut.filter((p) => p.key === key);
+  }
+  function pendingEl(p) {
+    const label = p.state === "sending" ? "Sending\u2026" : p.state === "sent" ? "Sent" : "Not sent: " + (p.error || "error") + " (the text is back in the box)";
+    return h("div", { class: "msg sup pending" + (p.state === "failed" ? " failed" : "") },
+      h("div", { class: "msg-head" }, h("b", null, (model && model.lab.supervisor) || "You"), h("span", null, label)),
+      renderMd(p.text, ""),
+      p.files.length ? h("div", { class: "muted small" }, "Attached: " + p.files.join(", ")) : null);
+  }
+  function typingEl(name, text) {
+    return h("div", { class: "msg typing" }, h("div", { class: "msg-head" }, h("b", null, name)),
+      h("div", null, text + " ", h("span", { class: "dots" }, h("i"), h("i"), h("i"))));
+  }
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    const sid = view.page;
+    if (!model || !model.students[sid] || !(Date.now() < (pollUntil[sid] || 0) || discussOn(sid))) return;
+    pollTimer = setTimeout(async () => { await refresh(false); schedulePoll(); }, 5000);
+  }
   let discKey = null, prevDiscKey = null; // student Discussion last shown, to scroll to the newest message once
   function scheduleChatPoll() {
     clearTimeout(chatTimer);
@@ -1105,6 +1148,7 @@
         renderMd(m.body, "assistant/"),
         m.files.length ? fileList("assistant/files/", m.files) : null));
     }
+    pendingFor("@assistant|", a.messages).forEach((p) => tw.appendChild(pendingEl(p)));
     if (working) {
       tw.appendChild(h("div", { class: "msg typing" }, h("div", { class: "msg-head" }, h("b", null, "Lab Assistant")),
         h("div", null, "Working on it" + (s.since ? ", " + rel(s.since).replace(" ago", "") + " so far" : "") + " ", h("span", { class: "dots" }, h("i"), h("i"), h("i")))));
@@ -1266,15 +1310,17 @@
   // Clicking Attach moves focus out of the text box; without these checks the auto-refresh rebuilt the
   // message box while the file picker was open and the draft and chosen files were lost.
   let pickerOpenUntil = 0;
+  // Re-rendering is safe while typing: every keystroke is saved as a draft and the box, cursor and focus are
+  // restored after the update, so new messages appear live like in a chat. Only an open file picker or a chosen
+  // but unsent file holds the update back (a file cannot be restored).
   function editing() {
-    const a = document.activeElement;
-    return (a && a.tagName === "TEXTAREA") || Date.now() < pickerOpenUntil;
+    if (Date.now() < pickerOpenUntil) return true;
+    for (const f of document.querySelectorAll('.composer input[type="file"]')) if (f.files && f.files.length) return true;
+    return false;
   }
   // Auto-refresh only (not navigation): also wait while a message box holds unsent text or files.
   function hasDraft() {
-    for (const t of document.querySelectorAll(".composer textarea")) if (t.value.trim()) return true;
-    for (const f of document.querySelectorAll('.composer input[type="file"]')) if (f.files && f.files.length) return true;
-    return false;
+    return editing();
   }
   function go(page) {
     if (location.hash !== "#" + page) location.hash = page;
@@ -1341,9 +1387,11 @@
       h("button", { class: "btn primary", type: "button", onclick: openSettings }, "Connect"));
   }
 
-  function render() {
-    if (editing()) { pendingRender = true; return; }
+  function render(force) {
+    if (!force && editing()) { pendingRender = true; return; }
     pendingRender = false;
+    const fa = document.activeElement && document.activeElement.tagName === "TEXTAREA" ? document.activeElement : null;
+    const focusId = fa ? fa.id : "", selA = fa ? fa.selectionStart : 0, selB = fa ? fa.selectionEnd : 0;
     readHash();
     document.body.classList.toggle("signed-out", !source);
     document.getElementById("demo-bar").hidden = !(source && source.demo);
@@ -1369,6 +1417,10 @@
     else if (model.students[view.page]) main.appendChild(renderStudent(view.page));
     else { view.page = "overview"; main.appendChild(renderOverview()); }
     window.scrollTo(0, y);
+    if (focusId) {
+      const t = document.getElementById(focusId);
+      if (t) { t.focus({ preventScroll: true }); try { t.setSelectionRange(selA, selB); } catch (e) { /* ignore */ } }
+    }
   }
 
   async function refresh(force) {

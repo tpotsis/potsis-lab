@@ -519,3 +519,5 @@ body.signed-out #refresh, body.signed-out #sync, body.signed-out .tabs { display
 .sticky-tabs { align-items: center; }
 .discuss-btn { margin-left: auto; }
 .discuss-btn.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.msg.pending { opacity: 0.75; }
+.msg.pending.failed { opacity: 1; border-color: var(--critical); }
